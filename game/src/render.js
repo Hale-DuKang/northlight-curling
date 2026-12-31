@@ -2,7 +2,9 @@
 // house, granite stones with coloured handles, brush trails and a scoreboard
 // in the sport's own spirit. No images, no fonts to load, nothing external.
 
-import { MATCH, SHEET, STONE_RADIUS, TEAMS, VIEW, WEIGHT_ZONES, weightZone } from './config.js';
+import {
+  MATCH, SHEET, SHOT_CALLS, STONE_RADIUS, TEAMS, VIEW, WEIGHT_ZONES, weightZone,
+} from './config.js';
 import { countingStones, scoreEnd } from './scoring.js';
 
 // Deterministic pebble texture: the same ice every load, so screenshots and
@@ -121,6 +123,22 @@ function drawIce(ctx) {
   ctx.rotate(-0.035);
   text(ctx, 'N O R T H L I G H T', 0, 0, 34, 'rgba(31,90,140,0.16)', 'center', 900);
   ctx.restore();
+  // Aurora reflected in the ice: soft green and blue ribbons running the
+  // length of the sheet, the way northern light plays on a frozen lake.
+  for (let band = 0; band < 3; band++) {
+    ctx.save();
+    ctx.globalAlpha = 0.05;
+    ctx.strokeStyle = ['#2fbf8f', '#3d9be9', '#8f7fe8'][band];
+    ctx.lineWidth = 34 - band * 8;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    for (let x = SHEET.left; x <= SHEET.right; x += 40) {
+      const y = 205 + band * 130 + Math.sin(x * 0.004 + band * 1.7) * 46;
+      if (x === SHEET.left) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+    }
+    ctx.stroke();
+    ctx.restore();
+  }
   // Distance ticks a skip reads weight against.
   ctx.fillStyle = 'rgba(31,90,140,0.35)';
   for (let x = 300; x < SHEET.hogLineX; x += 126) {
@@ -187,17 +205,27 @@ function drawTrails(ctx, state) {
   for (const stone of state.stones) {
     if (stone.out || !stone.trail || stone.trail.length < 2) continue;
     ctx.save();
-    ctx.strokeStyle = stone.isLive
-      ? 'rgba(255,255,255,0.75)'
-      : 'rgba(120,165,195,0.35)';
-    ctx.lineWidth = stone.isLive ? 17 : 9;
+    // The brush trail: a polished, darker swept lane with a bright core,
+    // readable against the pebbled ice the way a swept path really is.
+    const trace = () => {
+      ctx.beginPath();
+      stone.trail.forEach((point, i) => {
+        if (i === 0) ctx.moveTo(point.x, point.y); else ctx.lineTo(point.x, point.y);
+      });
+      ctx.stroke();
+    };
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
-    ctx.beginPath();
-    stone.trail.forEach((point, i) => {
-      if (i === 0) ctx.moveTo(point.x, point.y); else ctx.lineTo(point.x, point.y);
-    });
-    ctx.stroke();
+    ctx.strokeStyle = stone.isLive
+      ? 'rgba(110,170,215,0.55)'
+      : 'rgba(120,165,195,0.28)';
+    ctx.lineWidth = stone.isLive ? 16 : 8;
+    trace();
+    if (stone.isLive) {
+      ctx.strokeStyle = 'rgba(255,255,255,0.85)';
+      ctx.lineWidth = 6;
+      trace();
+    }
     ctx.restore();
   }
   // Ghost of the last shot's path, toggled with T — learn the ice.
@@ -350,7 +378,10 @@ function drawScoreboard(ctx, state) {
   ctx.stroke();
 
   text(ctx, 'NORTHLIGHT CURLING', 58, 38, 21, '#eaf6ff', 'left', 900);
-  text(ctx, `END ${Math.min(state.end, MATCH.ends)} OF ${MATCH.ends}`, 58, 66, 15, '#9fd0f2', 'left', 800);
+  const endLabel = state.end > state.ends
+    ? `EXTRA END · ${state.difficultyLabel.toUpperCase()}`
+    : `END ${state.end} OF ${state.ends} · ${state.difficultyLabel.toUpperCase()}`;
+  text(ctx, endLabel, 58, 66, 15, '#9fd0f2', 'left', 800);
 
   TEAMS.forEach((team, i) => {
     const x = 356 + i * 252;
@@ -382,19 +413,26 @@ function drawScoreboard(ctx, state) {
     }
   });
 
-  // End-by-end mini table on the right of the bar.
-  const tableX = 922;
+  // End-by-end table on the right of the bar, championship scoreboard style:
+  // one column per end, the end in play lit, an extra end appended if needed.
+  const columns = Math.max(state.ends, state.endScores.length);
+  const tableX = 884;
+  const step = Math.min(40, 320 / columns);
   text(ctx, 'END', tableX, 30, 12, '#8fb6d4', 'center', 800);
-  for (let end = 0; end < MATCH.ends; end++) {
-    const x = tableX + 44 + end * 56;
-    text(ctx, String(end + 1), x, 30, 13, '#c7dcee', 'center', 800);
+  for (let end = 0; end < columns; end++) {
+    const x = tableX + 36 + end * step;
+    if (end + 1 === state.end && state.phase !== 'title') {
+      ctx.fillStyle = 'rgba(255,209,102,0.18)';
+      roundRect(ctx, x - step / 2 + 2, 20, step - 4, 62, 8);
+      ctx.fill();
+    }
+    text(ctx, end >= state.ends ? 'X' : String(end + 1), x, 30, 13, '#c7dcee', 'center', 800);
     TEAMS.forEach((team, i) => {
       const value = state.endScores[end]?.[i];
       text(ctx, value === undefined ? '–' : String(value), x, 52 + i * 22,
         16, team.light, 'center', 900);
     });
   }
-  text(ctx, state.difficultyLabel.toUpperCase(), VIEW.width - 58, 30, 12, '#8fb6d4', 'right', 800);
 }
 
 function drawControls(ctx, state) {
@@ -474,8 +512,8 @@ function drawBanner(ctx, state) {
   ctx.restore();
 }
 
-function panel(ctx, w, h) {
-  const x = VIEW.width / 2 - w / 2;
+function panel(ctx, w, h, centerX = VIEW.width / 2) {
+  const x = centerX - w / 2;
   const y = VIEW.height / 2 - h / 2;
   ctx.fillStyle = 'rgba(6,18,32,0.90)';
   roundRect(ctx, x, y, w, h, 24);
@@ -487,27 +525,34 @@ function panel(ctx, w, h) {
 }
 
 function drawTitle(ctx, state, time) {
-  const { y } = panel(ctx, 680, 430);
-  text(ctx, 'NORTHLIGHT', VIEW.width / 2, y + 66, 58, '#ffffff', 'center', 900);
-  text(ctx, 'C U R L I N G', VIEW.width / 2, y + 118, 34, '#7cc4ff', 'center', 900);
-  text(ctx, 'Four ends. Six stones each. Last stone wins the argument.',
-    VIEW.width / 2, y + 158, 18, '#c7dcee', 'center', 700);
+  // Offset left so the dressed house stays in shot beside the panel.
+  const centerX = 452;
+  const { y } = panel(ctx, 640, 446, centerX);
+  text(ctx, 'NORTHLIGHT', centerX, y + 62, 56, '#ffffff', 'center', 900);
+  text(ctx, 'C U R L I N G', centerX, y + 112, 33, '#7cc4ff', 'center', 900);
+  text(ctx, 'Eight ends. Eight stones each. Five-rock rule.',
+    centerX, y + 150, 19, '#ffd166', 'center', 800);
+  text(ctx, 'A full championship match against an AI skip who calls',
+    centerX, y + 178, 16, '#c7dcee', 'center', 700);
+  text(ctx, 'draws, guards, freezes and takeouts — and means them.',
+    centerX, y + 202, 16, '#c7dcee', 'center', 700);
   const lines = [
     'MOUSE aim — the dotted line is the true predicted path',
-    'WHEEL or W/S set weight · Q/E choose the curl',
+    '1–4 skip’s call · WHEEL weight · Q/E choose the curl',
     'CLICK to release, then HOLD SPACE to sweep it home',
-    'Out-draw them, guard your shot, or take them out.',
   ];
   lines.forEach((line, i) => {
-    text(ctx, line, VIEW.width / 2, y + 198 + i * 30, 17, '#eaf6ff', 'center', 700);
+    text(ctx, line, centerX, y + 244 + i * 29, 16, '#eaf6ff', 'center', 700);
   });
   const pulse = 0.72 + Math.sin(time * 0.006) * 0.28;
   ctx.save();
   ctx.globalAlpha = pulse;
-  text(ctx, 'CLICK OR PRESS ENTER TO PLAY', VIEW.width / 2, y + 348, 22, '#ffd166', 'center', 900);
+  text(ctx, 'CLICK OR PRESS ENTER TO PLAY', centerX, y + 350, 22, '#ffd166', 'center', 900);
   ctx.restore();
-  text(ctx, `Difficulty: ${state.difficultyLabel}  (press 1 Club · 2 Provincial · 3 World)`,
-    VIEW.width / 2, y + 388, 15, '#8fb6d4', 'center', 800);
+  text(ctx, `Difficulty: ${state.difficultyLabel}  (1 Club · 2 Provincial · 3 World)`,
+    centerX, y + 388, 15, '#8fb6d4', 'center', 800);
+  text(ctx, `Match: ${state.lengthLabel}  (press L to change)`,
+    centerX, y + 416, 15, '#8fb6d4', 'center', 800);
 }
 
 function drawHelp(ctx) {
@@ -515,13 +560,13 @@ function drawHelp(ctx) {
   text(ctx, 'HOW TO CALL THE GAME', VIEW.width / 2, y + 44, 28, '#ffffff', 'center', 900);
   const rows = [
     ['Aim', 'Mouse, or ← → for fine adjustment'],
+    ['Call', 'Keys 1–4 or click: draw, guard, freeze, takeout'],
     ['Weight', 'Mouse wheel or W/S — guard, draw, hit & roll, takeout'],
     ['Curl', 'Q bends up-sheet, E bends down-sheet, late in the slide'],
-    ['Release', 'Click or Enter'],
-    ['Sweep', 'Hold Space or mouse: less friction, straighter line'],
+    ['Release', 'Click or Enter, then hold Space to sweep'],
     ['Scoring', 'Only the closest team scores, per stone inside theirs'],
-    ['Hammer', 'Last stone of the end; it passes to the team scored on'],
-    ['Keys', 'H help · P pause · T last-shot path · M mute · R restart'],
+    ['Five-rock', 'Guards are protected until four stones are delivered'],
+    ['Hammer', 'Last stone; passes to the team scored on. Tied? Extra end'],
   ];
   rows.forEach(([key, value], i) => {
     text(ctx, key, x + 56, y + 96 + i * 42, 18, '#ffd166', 'left', 900);
@@ -530,29 +575,47 @@ function drawHelp(ctx) {
   text(ctx, 'Press H or click to return to the ice', VIEW.width / 2, y + 438, 15, '#8fb6d4', 'center', 800);
 }
 
+// Shot-making line both skips are judged by: percentage of stones that
+// finished counting or removed an opponent stone, plus takeouts made.
+export function shotStatsLine(state, team) {
+  const stats = state.stats;
+  const pct = stats.shots[team] > 0
+    ? Math.round((stats.made[team] / stats.shots[team]) * 100)
+    : 0;
+  return `${TEAMS[team].name} ${pct}% · ${stats.takeouts[team]} takeout${stats.takeouts[team] === 1 ? '' : 's'}`;
+}
+
 function drawEndOverlay(ctx, state) {
   const result = state.endResult;
   if (!result) return;
-  const { y } = panel(ctx, 620, 330);
+  // Offset left: the counting stones in the house stay visible, ringed green.
+  const centerX = 430;
+  const { y } = panel(ctx, 560, 348, centerX);
+  const lastEnd = state.end >= state.ends && state.scores[0] !== state.scores[1];
+  const extraNext = state.end >= state.ends && state.scores[0] === state.scores[1];
   const title = result.team === null
     ? `END ${state.end} — BLANKED`
     : `END ${state.end} — ${TEAMS[result.team].name} +${result.points}`;
-  text(ctx, title, VIEW.width / 2, y + 58, 36,
+  text(ctx, title, centerX, y + 54, 36,
     result.team === null ? '#ffffff' : TEAMS[result.team].light, 'center', 900);
   text(ctx, result.team === null
     ? 'Nobody counts. The hammer stays where it is.'
     : `${result.points} stone${result.points > 1 ? 's' : ''} counting, closest to the button.`,
-  VIEW.width / 2, y + 102, 18, '#c7dcee', 'center', 700);
+  centerX, y + 96, 17, '#c7dcee', 'center', 700);
   text(ctx, `${TEAMS[0].name}  ${state.scores[0]}  —  ${state.scores[1]}  ${TEAMS[1].name}`,
-    VIEW.width / 2, y + 158, 34, '#ffffff', 'center', 900);
-  text(ctx, state.end >= MATCH.ends ? 'Final end complete' : `Hammer: ${TEAMS[state.hammer].name} next end`,
-    VIEW.width / 2, y + 204, 17, '#ffd166', 'center', 800);
-  text(ctx, state.end >= MATCH.ends ? 'CLICK FOR THE RESULT' : 'CLICK FOR THE NEXT END',
-    VIEW.width / 2, y + 268, 20, '#3ddc97', 'center', 900);
+    centerX, y + 148, 34, '#ffffff', 'center', 900);
+  text(ctx, `${shotStatsLine(state, 0)}    ${shotStatsLine(state, 1)}`,
+    centerX, y + 192, 16, '#9fd0f2', 'center', 800);
+  text(ctx, extraNext
+    ? 'Level scores — an extra end decides it'
+    : lastEnd ? 'Final end complete' : `Hammer: ${TEAMS[state.hammer].name} next end`,
+  centerX, y + 228, 17, '#ffd166', 'center', 800);
+  text(ctx, lastEnd ? 'CLICK FOR THE RESULT' : 'CLICK FOR THE NEXT END',
+    centerX, y + 292, 20, '#3ddc97', 'center', 900);
 }
 
 function drawMatchOverlay(ctx, state) {
-  const { y } = panel(ctx, 680, 400);
+  const { y } = panel(ctx, 680, 430);
   const winner = state.scores[0] === state.scores[1] ? null
     : (state.scores[0] > state.scores[1] ? 0 : 1);
   text(ctx, winner === null ? 'A DRAWN MATCH' : `${TEAMS[winner].name} WINS`,
@@ -565,11 +628,89 @@ function drawMatchOverlay(ctx, state) {
       ? 'Frost read the ice better today. Run it back?'
       : 'Honours even on the Northlight sheet.',
   VIEW.width / 2, y + 196, 18, '#c7dcee', 'center', 700);
+  text(ctx, `${shotStatsLine(state, 0)}    ${shotStatsLine(state, 1)}`,
+    VIEW.width / 2, y + 232, 16, '#9fd0f2', 'center', 800);
+  // End-by-end card in two columns, so an eight-end match fits the panel.
   state.endScores.forEach((scores, i) => {
-    text(ctx, `End ${i + 1}:  ${scores[0]} — ${scores[1]}`,
-      VIEW.width / 2, y + 238 + i * 28, 16, '#8fb6d4', 'center', 800);
+    const column = Math.floor(i / 4);
+    const row = i % 4;
+    text(ctx, `${i >= state.ends ? 'Extra' : `End ${i + 1}`}:  ${scores[0]} — ${scores[1]}`,
+      VIEW.width / 2 - 130 + column * 260, y + 268 + row * 26, 16, '#8fb6d4', 'center', 800);
   });
-  text(ctx, 'CLICK OR PRESS R FOR A REMATCH', VIEW.width / 2, y + 364, 20, '#ffd166', 'center', 900);
+  text(ctx, 'CLICK OR PRESS R FOR A REMATCH', VIEW.width / 2, y + 382, 20, '#ffd166', 'center', 900);
+}
+
+// Skip's-call chips along the bottom of the sheet while the player aims.
+// Geometry is exported so input hit-testing uses exactly what is drawn.
+export const CALL_CHIPS = SHOT_CALLS.map((call, i) => ({
+  ...call,
+  x: 76 + i * 128,
+  y: 548,
+  w: 118,
+  h: 52,
+}));
+
+function drawCallChips(ctx, state) {
+  if (state.phase !== 'aim') return;
+  text(ctx, 'SKIP’S CALL', 76, 532, 14, '#33658c', 'left', 900);
+  CALL_CHIPS.forEach((chip, i) => {
+    const selected = state.selectedCall === chip.id;
+    ctx.fillStyle = selected ? 'rgba(255,209,102,0.95)' : 'rgba(7,20,36,0.86)';
+    roundRect(ctx, chip.x, chip.y, chip.w, chip.h, 12);
+    ctx.fill();
+    ctx.strokeStyle = selected ? '#b8860b' : 'rgba(124,196,255,0.5)';
+    ctx.lineWidth = 1.6;
+    ctx.stroke();
+    text(ctx, `${i + 1} ${chip.label}`, chip.x + chip.w / 2, chip.y + 18, 16,
+      selected ? '#4a3200' : '#ffffff', 'center', 900);
+    text(ctx, chip.hint, chip.x + chip.w / 2, chip.y + 38, 11.5,
+      selected ? '#6b4e00' : '#8fb6d4', 'center', 700);
+  });
+}
+
+// Broadcast-style house cam: a live close-up inset of the house in the
+// top-left of the sheet, so a freeze on the button reads at a glance even
+// while the wide shot shows the whole delivery.
+function drawHouseCam(ctx, state) {
+  if (['title', 'end', 'matchEnd'].includes(state.phase)) return;
+  const cam = { x: 70, y: 128, w: 300, h: 204 };
+  const scale = 0.85;
+  ctx.save();
+  ctx.fillStyle = 'rgba(7,20,36,0.92)';
+  roundRect(ctx, cam.x - 5, cam.y - 5, cam.w + 10, cam.h + 10, 16);
+  ctx.fill();
+  roundRect(ctx, cam.x, cam.y, cam.w, cam.h, 12);
+  ctx.clip();
+  ctx.fillStyle = '#e8f3fa';
+  ctx.fillRect(cam.x, cam.y, cam.w, cam.h);
+  // Map sheet space onto the inset, centred on the button.
+  ctx.translate(cam.x + cam.w / 2, cam.y + cam.h / 2 + 8);
+  ctx.scale(scale, scale);
+  ctx.translate(-SHEET.houseX, -SHEET.centerY);
+  drawHouseAndLines(ctx);
+  for (const stone of state.stones) drawStone(ctx, stone);
+  ctx.restore();
+  ctx.save();
+  ctx.strokeStyle = 'rgba(124,196,255,0.65)';
+  ctx.lineWidth = 1.8;
+  roundRect(ctx, cam.x - 5, cam.y - 5, cam.w + 10, cam.h + 10, 16);
+  ctx.stroke();
+  // Label bar across the top of the inset, broadcast style.
+  ctx.fillStyle = 'rgba(7,20,36,0.88)';
+  roundRect(ctx, cam.x, cam.y, cam.w, 28, 10);
+  ctx.fill();
+  ctx.fillRect(cam.x, cam.y + 16, cam.w, 12);
+  ctx.fillStyle = '#e23b3b';
+  ctx.beginPath();
+  ctx.arc(cam.x + 14, cam.y + 15, 5, 0, Math.PI * 2);
+  ctx.fill();
+  text(ctx, 'HOUSE CAM', cam.x + 26, cam.y + 15, 13, '#eaf6ff', 'left', 900);
+  const lying = scoreEnd(state.stones);
+  if (lying.team !== null) {
+    text(ctx, `${TEAMS[lying.team].name} LYING ${lying.points}`,
+      cam.x + cam.w - 10, cam.y + 15, 13, TEAMS[lying.team].light, 'right', 900);
+  }
+  ctx.restore();
 }
 
 // One frame of the whole game, back to front.
@@ -596,6 +737,8 @@ export function drawScene(ctx, state, time) {
   }
   drawBrush(ctx, state, time);
   drawParticles(ctx, state);
+  drawHouseCam(ctx, state);
+  drawCallChips(ctx, state);
   drawScoreboard(ctx, state);
   drawControls(ctx, state);
   drawBanner(ctx, state);

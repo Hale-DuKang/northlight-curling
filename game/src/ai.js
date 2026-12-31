@@ -10,7 +10,7 @@ import { countingStones, distanceToButton } from './scoring.js';
 
 // Search aim/weight/handle combinations for the shot whose predicted resting
 // place is closest to (targetX, targetY). Coarse-to-fine so it stays fast.
-function solveDraw(targetX, targetY) {
+export function solveDraw(targetX, targetY) {
   let best = null;
   const search = (angles, weights, spins) => {
     for (const angle of angles) {
@@ -39,7 +39,7 @@ function solveDraw(targetX, targetY) {
 
 // A takeout is aimed through the target stone with firm weight; the handle
 // bends the line around any guard in the way.
-function solveTakeout(target) {
+export function solveTakeout(target) {
   const dx = target.x - SHEET.hackX;
   const dy = target.y - SHEET.centerY;
   const direct = Math.atan2(dy, dx);
@@ -59,6 +59,45 @@ function solveTakeout(target) {
     }
   }
   return best;
+}
+
+// The player's skip calls: pick DRAW, GUARD, FREEZE or TAKEOUT and the same
+// solver the AI uses dials in aim, weight and handle for that plan against
+// the stones actually lying. No execution error — the player still has to
+// release it, sweep it, and live with any fine-tuning they do afterwards.
+export function planPlayerCall(callId, stones, playerTeam = 0) {
+  const ranked = countingStones(stones);
+  const opponentBest = ranked.find((entry) => entry.stone.team !== playerTeam);
+  const ownBest = ranked.find((entry) => entry.stone.team === playerTeam);
+  switch (callId) {
+    case 'guard': {
+      // Cover your shot stone; with nothing counting, a centre guard.
+      const coverY = ownBest ? ownBest.stone.y : SHEET.centerY;
+      const guardX = ownBest ? Math.max(SHEET.hogLineX + 40, ownBest.stone.x - 150)
+        : SHEET.houseX - 196;
+      return { ...solveDraw(guardX, coverY), call: 'GUARD' };
+    }
+    case 'freeze':
+      if (opponentBest) {
+        return {
+          ...solveDraw(opponentBest.stone.x - 30, opponentBest.stone.y),
+          call: 'FREEZE',
+        };
+      }
+      return { ...solveDraw(SHEET.houseX + 6, SHEET.centerY), call: 'DRAW' };
+    case 'takeout':
+      if (opponentBest) {
+        return { ...solveTakeout(opponentBest.stone), call: 'TAKEOUT' };
+      }
+      // Nothing to remove: firm weight through the house to clear it out.
+      return { angle: 0, weight: 0.9, spin: 0, error: 0, call: 'PEEL' };
+    case 'draw':
+    default: {
+      // Draw to shot, favouring the open side of the button.
+      const side = opponentBest && opponentBest.stone.y < SHEET.centerY ? 24 : -24;
+      return { ...solveDraw(SHEET.houseX + 4, SHEET.centerY + side), call: 'DRAW' };
+    }
+  }
 }
 
 function gaussian(random) {

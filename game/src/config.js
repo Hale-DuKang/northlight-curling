@@ -57,10 +57,29 @@ export const PHYSICS = {
   maxAimAngle: 0.16,     // radians either side of straight down the sheet
 };
 
+// A full championship match: eight ends, eight stones a side, the five-rock
+// free-guard-zone rule in force, and an extra end if the scores are level.
+// A four-end quick match is one keypress away on the title screen.
 export const MATCH = {
-  ends: 4,
-  stonesPerEnd: 6,       // per team; last stone is the hammer
+  ends: 8,
+  stonesPerEnd: 8,       // per team; last stone is the hammer
+  freeGuardStones: 4,    // opponent guards are protected for this many stones
 };
+
+export const MATCH_LENGTHS = [
+  { ends: 8, label: 'Championship · 8 ends' },
+  { ends: 4, label: 'Quick · 4 ends' },
+];
+
+// The skip's calls a player can pick before a shot (keys 1-4 while aiming).
+// Each one solves aim, weight and handle against the real physics, then the
+// player can still fine-tune with the mouse and wheel before releasing.
+export const SHOT_CALLS = [
+  { id: 'draw', label: 'DRAW', hint: 'to the button' },
+  { id: 'guard', label: 'GUARD', hint: 'cover shot stone' },
+  { id: 'freeze', label: 'FREEZE', hint: 'onto their stone' },
+  { id: 'takeout', label: 'TAKEOUT', hint: 'remove shot stone' },
+];
 
 export const DIFFICULTIES = [
   { id: 'club', label: 'Club', aimError: 0.012, weightError: 26, sweepSkill: 0.35 },
